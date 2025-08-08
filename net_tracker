@@ -1,0 +1,49 @@
+#!/bin/sh /etc/rc.common
+# Net Tracker service for OpenWrt
+START=99
+STOP=10
+
+SERVICE_NAME="net_tracker"
+PIDFILE="/var/run/${SERVICE_NAME}.pid"
+LOGFILE="/root/net_tracker.log"
+MAX_SIZE=1024  # KB (1 MB)
+
+check_log_size() {
+    if [ -f "$LOGFILE" ]; then
+        SIZE_KB=$(du -k "$LOGFILE" | cut -f1)
+        if [ "$SIZE_KB" -gt "$MAX_SIZE" ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S') [INFO] Log file exceeded $MAX_SIZE KB, deleting..." >> $LOGFILE
+            rm "$LOGFILE"
+            touch "$LOGFILE"
+        fi
+    fi
+}
+
+start() {
+    echo "Starting $SERVICE_NAME..."
+    mkdir -p /var/run
+    logread -f | while read line; do
+        case "$line" in
+            *"dnsmasq"* )
+                if echo "$line" | grep -q "query"; then
+                    check_log_size
+                    DOMAIN=$(echo "$line" | awk '{for(i=1;i<=NF;i++) if ($i ~ /^query/) print $(i+1)}')
+                    CLIENT_IP=$(echo "$line" | awk '{for(i=1;i<=NF;i++) if ($i == "from") print $(i+1)}')
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') | [DNS] | $CLIENT_IP | $DOMAIN" >> $LOGFILE
+                fi
+                ;;
+            *"AP-STA-CONNECTED"*|*"AP-STA-DISCONNECTED"*)
+                check_log_size
+                CLIENT_MAC=$(echo "$line" | awk '{for(i=1;i<=NF;i++) if ($i ~ /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/) print $i}')
+                EVENT=$(echo "$line" | grep -oE "AP-STA-(CONNECTED|DISCONNECTED)")
+                echo "$(date '+%Y-%m-%d %H:%M:%S') | [WIFI] | $EVENT | $CLIENT_MAC" >> $LOGFILE
+                ;;
+        esac
+    done &
+    echo $! > $PIDFILE
+}
+
+stop() {
+    echo "Stopping $SERVICE_NAME..."
+    [ -f $PIDFILE ] && kill $(cat $PIDFILE)
+}

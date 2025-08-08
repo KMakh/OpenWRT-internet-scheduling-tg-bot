@@ -1,0 +1,17 @@
+services:
+  parental-control-bot:
+    build: .
+    container_name: openwrt-parental-control
+    restart: unless-stopped
+    volumes:
+      - ./config:/app/config
+      - /root/.ssh:/root/.ssh:ro  # Mount SSH keys for router access
+    environment:
+      - CONFIG_PATH=/app/config/config.json
+      - TZ=Europe/London  # Set your timezone
+    network_mode: host  # Allows SSH access to router on local network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
